@@ -1,9 +1,9 @@
-import type { NextRequest } from "next/server";
-import { supabaseForRoute } from "@/panel/auth";
+import { redirectTo } from "@/panel/auth";
 import { loginPath } from "@/panel/owner";
+import { SESSION_COOKIE, sessionCookieOptions } from "@/panel/session";
 
-export async function POST(request: NextRequest) {
-  const { supabase, redirectTo } = supabaseForRoute(request);
-  await supabase.auth.signOut();
-  return redirectTo(loginPath());
+export async function POST() {
+  const response = redirectTo(loginPath());
+  response.cookies.set(SESSION_COOKIE, "", { ...sessionCookieOptions, maxAge: 0 });
+  return response;
 }

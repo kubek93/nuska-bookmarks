@@ -33,7 +33,7 @@ The 24 hours from 03:00 to 03:00 Europe/Warsaw. Items saved after midnight but b
 _Avoid_: calendar day, doba, previous day
 
 **Failed**:
-The state of an Item whose Summary could not be produced (unreadable source, model error). A Failed Item still appears in the Digest and is retried once a day until three attempts in total have been made.
+The state of an Item whose Summary could not be produced (unreadable source, model error). A Failed Item still appears in the Digest and is retried once a day until three attempts in total have been made. The Owner may have all Failed Items read again at once, which starts the count anew. Whenever its Summary is written, an Item stays on the Digest Day it was saved in.
 _Avoid_: error, broken, unprocessed, błąd
 
 **Recipient**:
@@ -45,5 +45,5 @@ The web application where the Owner browses all Items and manages the Recipient 
 _Avoid_: dashboard, admin, app
 
 **Owner**:
-The single person who logs into the Panel (via Google). Owns the tool and is the sender of the Digest.
+The single person who logs into the Panel (with an email and a password). Owns the tool and is the sender of the Digest.
 _Avoid_: user, admin, użytkownik

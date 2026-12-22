@@ -1,12 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it } from "vitest";
 import { newUploadItem } from "@/domain/upload-item";
-import { supabaseAdmin } from "@/lib/supabase";
-import { uploadsBucket } from "@/lib/uploads";
+import { putFile } from "@/lib/uploads";
 import { loadPublicItem } from "@/public/browse";
 import { embedFor } from "@/public/embed";
 import { PublicItemView } from "@/public/PublicItemView";
-import { clearItems, insertLinkItem } from "./items";
+import { clearItems, insertItem, insertLinkItem } from "./items";
 
 const DONE = { status: "done" as const, title: "Szkliwo: jak działa", description: "Pierwszy akapit.\n\nDrugi akapit.", recap: "Szkliwo to szklista powłoka chroniąca ceramikę.", category: "Kuchnia" as const };
 
@@ -26,13 +25,13 @@ describe("loadPublicItem", () => {
 
   it("hands out a signed URL for an Upload's file", async () => {
     const path = "2026/09/00000000-0000-0000-0000-000000000011-kubek.jpg";
-    await uploadsBucket().upload(path, new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: "image/jpeg" }), { contentType: "image/jpeg", upsert: true });
-    const { data } = await supabaseAdmin.from("items").insert({ ...newUploadItem(path, "image/jpeg"), ...DONE }).select("id").single();
+    await putFile(path, new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), "image/jpeg");
+    const id = await insertItem({ ...newUploadItem(path, "image/jpeg"), ...DONE });
 
-    const loaded = await loadPublicItem(data!.id);
+    const loaded = await loadPublicItem(id);
 
     expect(loaded?.media?.[0].video).toBe(false);
-    expect(loaded?.media?.[0].url).toContain("/storage/v1/object/sign/uploads/");
+    expect(loaded?.media?.[0].url).toContain(`/uploads/${path}?`);
     expect((await fetch(loaded!.media![0].url)).status).toBe(200);
   });
 });

@@ -1,14 +1,11 @@
-import { isUploadMimeType, newUploadItem } from "@/domain/upload-item";
+import { isUploadMimeType, MAX_UPLOAD_BYTES, newUploadItem } from "@/domain/upload-item";
 import { afterResponse } from "@/lib/after-response";
+import { sql } from "@/lib/db";
 import { isAuthorized } from "@/lib/ingest-auth";
 import { addItemFile, openBatchItem } from "@/lib/item-files";
 import { readJson } from "@/lib/read-json";
-import { supabaseAdmin } from "@/lib/supabase";
-import { uploadsBucket } from "@/lib/uploads";
+import { storedFile } from "@/lib/uploads";
 import { summarizeItem } from "@/summarize";
-
-/** The Summary is written after the response, in the same invocation; a video takes a while to analyse. */
-export const maxDuration = 300;
 
 /**
  * Second call of a file share: the file is in Storage, register it as a Pending Item. Never deduplicated.
@@ -26,9 +23,8 @@ export async function POST(request: Request) {
   }
   const batch = typeof body.batch === "string" && body.batch.trim() ? body.batch.trim() : null;
 
-  // Storage answers a missing object with an error; either way the file is not there.
-  const { data: file, error } = await uploadsBucket().info(body.path);
-  if (error) {
+  const file = await storedFile(body.path);
+  if (!file) {
     return Response.json({ error: "file not found in storage" }, { status: 400 });
   }
   if (!isUploadMimeType(file.contentType)) {
@@ -39,6 +35,10 @@ export async function POST(request: Request) {
     return Response.json({ error: "empty file" }, { status: 400 });
   }
 
+  if (file.size > MAX_UPLOAD_BYTES) {
+    return Response.json({ error: "file too large" }, { status: 400 });
+  }
+
   const itemFile = { path: body.path, mime_type: file.contentType };
   const open = batch ? await openBatchItem(batch) : null;
   if (open) {
@@ -46,14 +46,8 @@ export async function POST(request: Request) {
     return Response.json({ status: "added", id: open }, { status: 200 });
   }
 
-  const inserted = await supabaseAdmin
-    .from("items")
-    .insert(newUploadItem(body.path, file.contentType, new Date(), batch))
-    .select("id")
-    .single();
-  if (inserted.error) throw inserted.error;
-
-  const id: string = inserted.data.id;
+  const [{ id }] = await sql<{ id: string }[]>`
+    insert into items ${sql(newUploadItem(body.path, file.contentType, new Date(), batch))} returning id`;
   await addItemFile(id, itemFile);
   if (!batch) afterResponse(() => summarizeItem(id));
   return Response.json({ status: "created", id }, { status: 201 });

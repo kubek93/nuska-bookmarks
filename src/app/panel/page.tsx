@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { requireOwner } from "@/panel/auth";
 import { ItemList } from "@/panel/ItemList";
-import { listItems, parseFilters } from "@/panel/items";
+import { countFailedItems, listItems, parseFilters } from "@/panel/items";
+import { RetryFailed } from "@/panel/RetryFailed";
 
 export default async function ItemsPage({
   searchParams,
@@ -10,7 +11,7 @@ export default async function ItemsPage({
 }) {
   const email = await requireOwner();
   const filters = parseFilters(await searchParams);
-  const items = await listItems(filters);
+  const [items, failed] = await Promise.all([listItems(filters), countFailedItems()]);
   return (
     <main>
       <header className="topbar">
@@ -22,6 +23,7 @@ export default async function ItemsPage({
           <span>{email}</span> <button type="submit">Wyloguj</button>
         </form>
       </header>
+      <RetryFailed count={failed} />
       <ItemList items={items} filters={filters} />
     </main>
   );

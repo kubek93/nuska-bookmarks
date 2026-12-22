@@ -1,17 +1,14 @@
 import { isVideoMimeType, uploadFilename } from "@/domain/upload-item";
 import { listItemFiles, type ItemFile } from "@/lib/item-files";
-import { signedUploadUrl, uploadsBucket } from "@/lib/uploads";
+import { downloadFile, signedUploadUrl, storedFile } from "@/lib/uploads";
 import type { ContentPart, Reader } from "./types";
 import { MAX_INLINE_VIDEO_BYTES, videoTooLarge } from "./video";
 
 async function videoPart(file: ItemFile): Promise<ContentPart> {
-  const { data: object, error: infoError } = await uploadsBucket().info(file.path);
-  if (infoError) throw new Error(`Storage lookup failed: ${infoError.message}`);
-  if ((object.size ?? 0) > MAX_INLINE_VIDEO_BYTES) throw videoTooLarge(object.size!);
-
-  const { data, error } = await uploadsBucket().download(file.path);
-  if (error) throw new Error(`Storage download failed: ${error.message}`);
-  return { type: "video", bytes: new Uint8Array(await data.arrayBuffer()), mimeType: file.mime_type };
+  const stored = await storedFile(file.path);
+  if (!stored) throw new Error("File is gone from Storage");
+  if (stored.size > MAX_INLINE_VIDEO_BYTES) throw videoTooLarge(stored.size);
+  return { type: "video", bytes: await downloadFile(file.path), mimeType: file.mime_type };
 }
 
 function intro(files: ItemFile[]): string {

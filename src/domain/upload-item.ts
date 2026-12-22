@@ -13,6 +13,9 @@ export function isVideoMimeType(mimeType: string): boolean {
   return mimeType.startsWith("video/");
 }
 
+/** The bucket itself takes any size and type, so registering a file checks both. */
+export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+
 const UUID_LENGTH = 36;
 
 /** Where a new upload lands in the bucket: `YYYY/MM/<uuid>-<name>`, so two files with one name never collide. */

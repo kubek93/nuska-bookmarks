@@ -1,9 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it } from "vitest";
-import { supabaseAdmin } from "@/lib/supabase";
 import { Browse } from "@/public/BrowseView";
 import { listPublicItems, parseBrowseFilters } from "@/public/browse";
-import { clearItems, insertLinkItem } from "./items";
+import { clearItems, insertItem, insertLinkItem } from "./items";
 
 const DONE = { status: "done" as const, description: Array(220).fill("słowo").join(" "), recap: "Krótko o tym." };
 
@@ -13,7 +12,7 @@ async function seed() {
   await insertLinkItem("https://www.instagram.com/p/abc/", { ...DONE, title: "Reel o mobilności", category: "Sport", saved_at: "2026-09-25T08:00:00Z", digest_day: "2026-09-25" });
   await insertLinkItem("https://example.com/pending", { saved_at: "2026-09-26T12:00:00Z", digest_day: "2026-09-26" });
   await insertLinkItem("https://example.com/paywall", { status: "failed", attempts: 3, error: "403", saved_at: "2026-09-26T13:00:00Z", digest_day: "2026-09-26" });
-  await supabaseAdmin.from("items").insert({
+  await insertItem({
     source: "upload", storage_path: "2026/09/00000000-0000-0000-0000-000000000009-kubek.jpg", mime_type: "image/jpeg",
     ...DONE, title: "Kubek z pieca", category: "Kuchnia", saved_at: "2026-09-24T10:00:00Z", digest_day: "2026-09-24",
   });

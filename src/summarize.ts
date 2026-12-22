@@ -1,6 +1,6 @@
 import { analyze } from "@/analyzer";
 import type { Item, Source } from "@/domain/item";
-import { supabaseAdmin } from "@/lib/supabase";
+import { sql } from "@/lib/db";
 import { readInstagram } from "@/readers/instagram";
 import type { Reader } from "@/readers/types";
 import { readUpload } from "@/readers/upload";
@@ -19,9 +19,9 @@ const READERS: Record<Source, Reader> = {
 };
 
 async function loadItem(id: string): Promise<Item> {
-  const { data, error } = await supabaseAdmin.from("items").select("*").eq("id", id).single();
-  if (error) throw error;
-  return data as Item;
+  const [item] = await sql<Item[]>`select * from items where id = ${id}`;
+  if (!item) throw new Error(`No Item ${id}`);
+  return item;
 }
 
 /**
@@ -29,20 +29,14 @@ async function loadItem(id: string): Promise<Item> {
  * the previous count makes two concurrent runs (a doubled cron invocation) agree on who has it.
  */
 async function claimAttempt(item: Item): Promise<boolean> {
-  const { data, error } = await supabaseAdmin
-    .from("items")
-    .update({ status: "pending", attempts: item.attempts + 1 })
-    .eq("id", item.id)
-    .eq("attempts", item.attempts)
-    .neq("status", "done")
-    .select("id");
-  if (error) throw error;
-  return data.length === 1;
+  const claimed = await sql`
+    update items set status = 'pending', attempts = attempts + 1
+    where id = ${item.id} and attempts = ${item.attempts} and status <> 'done'`;
+  return claimed.count === 1;
 }
 
 async function updateItem(id: string, patch: Partial<Item>) {
-  const { error } = await supabaseAdmin.from("items").update(patch).eq("id", id);
-  if (error) throw error;
+  await sql`update items set ${sql(patch)} where id = ${id}`;
 }
 
 /**

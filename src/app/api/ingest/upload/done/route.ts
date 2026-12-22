@@ -4,9 +4,6 @@ import { openBatchItem } from "@/lib/item-files";
 import { readJson } from "@/lib/read-json";
 import { summarizeItem } from "@/summarize";
 
-/** The Summary is written after the response, in the same invocation; several videos take a while. */
-export const maxDuration = 300;
-
 /**
  * Last call of a share of several files: every file of the batch is registered, so the collection's
  * Summary can be written now. Without this call the daily retry picks the Item up as stuck Pending.
