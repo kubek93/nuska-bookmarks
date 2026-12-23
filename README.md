@@ -1,4 +1,4 @@
-# newsletter-saved-items
+# nuska-bookmarks
 
 Things saved from X, Instagram, the web and the camera roll become Items, get an AI Summary in Polish and go out as a daily Digest email. Vocabulary: `CONTEXT.md`. Decisions: `docs/adr/`. Parameters: `docs/spec.md`.
 
@@ -72,7 +72,7 @@ Above the list, "Odczytaj wszystkie ponownie" reads every Failed Item again (`PO
 
 ## Deployment (Railway)
 
-Project `newsletter-saved-items`: `web`, `cron`, `Postgres` and the bucket `uploads` (ADR 0006). The settings live in Railway:
+One Railway project: `web`, `cron`, `Postgres` and the bucket `uploads` (ADR 0006). The settings live in Railway:
 
 | Setting | `web` | `cron` |
 |---|---|---|
