@@ -1,5 +1,5 @@
 # Local Postgres and an S3 server for `pnpm dev` and the tests; `pnpm services` starts and prepares them.
-name: newsletter-saved-items
+name: nuska-bookmarks
 services:
   db:
     image: postgres:18-alpine
