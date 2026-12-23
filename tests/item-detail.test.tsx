@@ -4,11 +4,11 @@ import { POST as postCategory } from "@/app/items/[id]/category/route";
 import { POST as postDelete } from "@/app/items/[id]/delete/route";
 import { CATEGORIES } from "@/domain/category";
 import { newUploadItem } from "@/domain/upload-item";
-import { supabaseAdmin } from "@/lib/supabase";
-import { uploadsBucket } from "@/lib/uploads";
+import { addItemFile } from "@/lib/item-files";
+import { putFile, storedFile } from "@/lib/uploads";
 import { ItemDetail } from "@/panel/ItemDetail";
 import { loadItem, mediaFor } from "@/panel/items";
-import { allItems, clearItems, getItem, insertLinkItem } from "./items";
+import { allItems, clearItems, getItem, insertItem, insertLinkItem } from "./items";
 import { formRequest, sessionCookiesFor } from "./session";
 
 const OWNER = process.env.OWNER_EMAIL!;
@@ -16,11 +16,8 @@ const DONE = { status: "done" as const, title: "Glazura popiołowa", description
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
 
 async function insertUpload(path: string, mimeType: "image/jpeg" | "video/mp4", bytes = JPEG) {
-  const { error: uploadError } = await uploadsBucket().upload(path, new Blob([bytes], { type: mimeType }), { contentType: mimeType, upsert: true });
-  if (uploadError) throw uploadError;
-  const { data, error } = await supabaseAdmin.from("items").insert(newUploadItem(path, mimeType)).select("id").single();
-  if (error) throw error;
-  return data.id as string;
+  await putFile(path, bytes, mimeType);
+  return insertItem(newUploadItem(path, mimeType));
 }
 
 type FormHandler = (request: import("next/server").NextRequest, context: { params: Promise<{ id: string }> }) => Promise<Response>;
@@ -92,7 +89,7 @@ describe("ItemDetail", () => {
     expect(media[0].kind).toBe("image");
     expect(html).toContain('<h3>Źródło</h3>');
     expect(html).toContain(`<img class="preview" src="${media[0].url.replace(/&/g, "&amp;")}" alt=""/>`);
-    expect(media[0].url).toContain("/storage/v1/object/sign/uploads/");
+    expect(media[0].url).toContain("/uploads/2026/09/");
     expect((await fetch(media[0].url)).status).toBe(200);
   });
 
@@ -197,8 +194,18 @@ describe("POST /items/[id]/delete", () => {
     await postForm(postDelete, `/items/${id}/delete`, {});
 
     expect(await allItems()).toHaveLength(0);
-    const { data } = await uploadsBucket().exists(path);
-    expect(data).toBe(false);
+    expect(await storedFile(path)).toBeNull();
+  });
+
+  it("removes every file of a collection", async () => {
+    const paths = [4, 5].map((n) => `2026/09/00000000-0000-0000-0000-00000000000${n}-kolekcja.jpg`);
+    const id = await insertUpload(paths[0], "image/jpeg");
+    await putFile(paths[1], JPEG, "image/jpeg");
+    for (const path of paths) await addItemFile(id, { path, mime_type: "image/jpeg" });
+
+    await postForm(postDelete, `/items/${id}/delete`, {});
+
+    for (const path of paths) expect(await storedFile(path)).toBeNull();
   });
 
   it("refuses anyone but the Owner", async () => {

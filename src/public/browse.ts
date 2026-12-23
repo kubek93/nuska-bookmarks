@@ -1,8 +1,8 @@
 import { isCategory, type Category } from "@/domain/category";
 import { isSource, type Item, type Source } from "@/domain/item";
 import { isVideoMimeType } from "@/domain/upload-item";
+import { sql } from "@/lib/db";
 import { listItemFiles } from "@/lib/item-files";
-import { supabaseAdmin } from "@/lib/supabase";
 import { signedUploadUrl } from "@/lib/uploads";
 
 /** What anyone may see: only Items whose Summary exists, and only the fields the page shows. */
@@ -19,29 +19,21 @@ export function parseBrowseFilters(params: Record<string, string | string[] | un
 
 /** Every done Item, newest Digest Day first, newest save first within a day. */
 export async function listPublicItems(): Promise<PublicItem[]> {
-  const { data, error } = await supabaseAdmin
-    .from("items")
-    .select("id, source, url, title, description, recap, category, digest_day, saved_at")
-    .eq("status", "done")
-    .order("digest_day", { ascending: false })
-    .order("saved_at", { ascending: false });
-  if (error) throw error;
-  return data as PublicItem[];
+  return sql<PublicItem[]>`
+    select id, source, url, title, description, recap, category, digest_day, saved_at
+    from items where status = 'done'
+    order by digest_day desc, saved_at desc`;
 }
 
 export type PublicMedia = { url: string; video: boolean };
 
 /** One done Item for its public page, with signed URLs to its files when it is an Upload. Null otherwise. */
 export async function loadPublicItem(id: string): Promise<{ item: PublicItem; media?: PublicMedia[] } | null> {
-  const { data, error } = await supabaseAdmin
-    .from("items")
-    .select("id, source, url, title, description, recap, category, digest_day, saved_at, storage_path, mime_type")
-    .eq("id", id)
-    .eq("status", "done")
-    .maybeSingle();
-  if (error) throw error;
-  if (!data) return null;
-  const { storage_path, mime_type, ...item } = data as PublicItem & { storage_path: string | null; mime_type: string | null };
+  const [row] = await sql<(PublicItem & Pick<Item, "storage_path" | "mime_type">)[]>`
+    select id, source, url, title, description, recap, category, digest_day, saved_at, storage_path, mime_type
+    from items where id = ${id} and status = 'done'`;
+  if (!row) return null;
+  const { storage_path, mime_type, ...item } = row;
   if (item.source === "upload" && storage_path) {
     const files = await listItemFiles({ id: item.id, storage_path, mime_type });
     const media = await Promise.all(

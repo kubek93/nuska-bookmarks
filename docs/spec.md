@@ -11,8 +11,8 @@ The Owner saves things during the day (X posts, Instagram posts, web pages, YouT
 - **Single path**: an Apple Shortcut on the Share Sheet (iOS and macOS, same shortcut). One tap for the Owner; the shortcut may make several HTTP calls internally. (ADR 0002)
 - **Auth**: one static secret token in a request header, stored in the shortcut and in the app's environment. No token management UI.
 - **Links** (X, Instagram, web, YouTube): the shortcut sends only the URL. The endpoint stores the Item as Pending and returns immediately.
-- **Files** (photo, video): the shortcut converts every photo to JPEG at quality 0.7 (smaller, same size in pixels), asks the endpoint for a signed upload URL, PUTs the file straight into Supabase Storage, then registers the Item by storage path. Files never pass through Vercel. (ADR 0004) Several files shared at once form one Item, a collection, registered file by file under one batch key and summarised once the shortcut says the share is complete; they are analysed and shown together.
-- **Limits**: 100 MB and about 3 minutes per video. Files are kept forever. Supabase Pro.
+- **Files** (photo, video): the shortcut converts every photo to JPEG at quality 0.7 (smaller, same size in pixels), asks the endpoint for a signed upload URL, PUTs the file straight into the storage bucket, then registers the Item by storage path. Files never pass through the app. (ADR 0004) Several files shared at once form one Item, a collection, registered file by file under one batch key and summarised once the shortcut says the share is complete; they are analysed and shown together.
+- **Limits**: 100 MB and about 3 minutes per video. Files are kept forever.
 - **Deduplication**: a link whose normalised URL (tracking parameters stripped) already exists creates no new Item; the shortcut is told it is already saved. Uploads are never deduplicated.
 - **Known risk**: the Instagram app's Share Sheet sometimes hands the shortcut something other than a clean URL. Must be tested on current app versions; fallback is "Copy link" plus running the shortcut on the clipboard.
 
@@ -25,7 +25,7 @@ The Owner saves things during the day (X posts, Instagram posts, web pages, YouT
 | Web page | Firecrawl (`api.firecrawl.dev`, free tier) returns the page's main content as Markdown. |
 | YouTube | A video URL is passed directly to Gemini as video input via OpenRouter, provider pinned to Google AI Studio (public videos only); a channel or playlist is read as a page. |
 | Facebook, Allegro, Amazon | Their own Sources (by host) so they can be filtered, read as pages through Firecrawl. |
-| Upload | A photo in Supabase Storage is passed to the model by signed URL; a video is downloaded and sent inline. (ADR 0005) |
+| Upload | A photo in the storage bucket is passed to the model by signed URL; a video is downloaded and sent inline. (ADR 0005) |
 
 Anything that cannot be read (paywall, login wall, blocked scraper) makes the Item Failed; there is no per-site special handling beyond the table above.
 
@@ -42,8 +42,8 @@ AI/IT, Elektronika, Zdrowie, Sport, Kuchnia, Polityka, Finanse, Motoryzacja, Mem
 
 ## Digest
 
-- Sent at 07:00 Europe/Warsaw by a Vercel Cron job (Vercel Pro, minute precision).
-- Covers the Digest Day that ended at 03:00 the same morning (03:00 to 03:00), by the time the Item was saved in the system.
+- Sent at 07:00 Europe/Warsaw by the `cron` service on Railway, which may start a few minutes late (ADR 0006).
+- Covers the Digest Day that ended at 03:00 the same morning (03:00 to 03:00), by the time the Item was saved in the system, never by the time its Summary was written: an Item read later stays on its own day and is not emailed again.
 - Plain HTML, no images: a heading per Category, then each Item's title, Summary and link. Link rule: an Item with a URL links to the original; an Upload links to its public page.
 - Failed Items, and Items still Pending at send time, are listed with their link and a note that they could not be read.
 - Sent even when the Digest Day had no Items, as an empty Digest.
@@ -51,16 +51,16 @@ AI/IT, Elektronika, Zdrowie, Sport, Kuchnia, Polityka, Finanse, Motoryzacja, Mem
 
 ## Panel
 
-- Next.js app on Vercel. Supabase provides Postgres, Auth and Storage; no Supabase Edge Functions. (ADR 0001)
-- Login: Google OAuth, allowlist containing only the Owner's email. Anyone else is refused. Recipients never log in.
+- Next.js app on Railway (ADR 0006). Postgres and the storage bucket are on Railway too.
+- Login: the Owner's email and password, both set in the app's environment. There are no other accounts. Recipients never log in.
 - UI in Polish.
 - Public page at the root, no login: every done Item as a tile (title, Source, Category, recap) in sections per Digest Day, filterable by Category and Source with counts. Pending and Failed Items are never shown there.
-- v1 features: list of Items filterable by Category, Source and date; Item detail with Summary and media preview; change Category; delete Item; write the Summary again on request (any state, ignoring the attempt limit); add and remove Recipients.
+- v1 features: list of Items filterable by Category, Source and date; Item detail with Summary and media preview; change Category; delete Item; write the Summary again on request (any state, ignoring the attempt limit); read all Failed Items again in one go (ignoring the limit, attempts counted anew); add and remove Recipients.
 - Deliberately not in v1: editing a Summary, full-text search, Digest preview, thumbnails in the Digest, X bookmark polling, TikTok or LinkedIn special handling, more than one Owner.
 
 ## External services
 
-Supabase Pro, Vercel Pro, Resend, OpenRouter, Apify, Firecrawl, FxTwitter (public, no account).
+Railway, Resend, OpenRouter, Apify, Firecrawl, FxTwitter (public, no account).
 
 ## Still open
 

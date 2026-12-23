@@ -1,5 +1,5 @@
 const MESSAGES: Record<string, string> = {
-  refused: "To konto nie ma dostępu do Panelu.",
+  wait: "Zbyt wiele nieudanych prób. Spróbuj za kwadrans.",
   error: "Nieprawidłowy e-mail lub hasło.",
 };
 
@@ -9,7 +9,7 @@ export default async function LoginPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const message = params.refused ? MESSAGES.refused : params.error ? MESSAGES.error : null;
+  const message = params.wait ? MESSAGES.wait : params.error ? MESSAGES.error : null;
   return (
     <main className="login">
       <h1>Zapisane</h1>

@@ -3,7 +3,6 @@ import { POST as finishUpload } from "@/app/api/ingest/upload/done/route";
 import { POST as registerUpload } from "@/app/api/ingest/upload/route";
 import { POST as requestUploadUrl } from "@/app/api/ingest/upload-url/route";
 import { MAX_INLINE_VIDEO_BYTES } from "@/readers/video";
-import { supabaseAdmin } from "@/lib/supabase";
 import { allItems, clearItems, getItem, waitUntilSummarized } from "./items";
 import { network, openrouterAnswers, openrouterCaptures, userContent, type OpenRouterRequest } from "./network";
 
@@ -49,8 +48,8 @@ describe("file upload through signed URLs", () => {
     expect(res.status).toBe(200);
     const { uploadUrl, path } = await res.json();
     expect(path).toMatch(/^\d{4}\/\d{2}\/[0-9a-f-]{36}-IMG_0001\.jpg$/);
-    expect(uploadUrl).toContain("/storage/v1/object/upload/sign/uploads/");
-    expect(uploadUrl).toContain("token=");
+    expect(uploadUrl).toContain(`/uploads/${path}?`);
+    expect(uploadUrl).toContain("X-Amz-Signature=");
   });
 
   it("refuses to register an empty file", async () => {
@@ -70,12 +69,14 @@ describe("file upload through signed URLs", () => {
     expect(await allItems()).toHaveLength(0);
   });
 
-  it("lets the bucket refuse a file type the Shortcut should have converted", async () => {
-    const { uploadUrl } = await (await call(requestUploadUrl, { filename: "a.jpg", mimeType: "image/jpeg" })).json();
+  it("refuses to register a file type the Shortcut should have converted", async () => {
+    const { uploadUrl, path } = await (await call(requestUploadUrl, { filename: "a.jpg", mimeType: "image/jpeg" })).json();
+    await fetch(uploadUrl, { method: "PUT", body: new Blob([JPEG], { type: "image/heic" }) });
 
-    const put = await fetch(uploadUrl, { method: "PUT", body: new Blob([JPEG], { type: "image/heic" }) });
+    const res = await call(registerUpload, { path });
 
-    expect(put.status).not.toBe(200);
+    expect(res.status).toBe(400);
+    expect(await allItems()).toHaveLength(0);
   });
 
   it("takes the file type from Storage, not from the caller", async () => {
@@ -104,8 +105,8 @@ describe("file upload through signed URLs", () => {
     const content = userContent(requests[0]);
     expect(content.map((part) => part.type)).toEqual(["text", "image_url"]);
     const imageUrl = (content[1].image_url as { url: string }).url;
-    expect(imageUrl).toContain(`/storage/v1/object/sign/uploads/${path}`);
-    expect(imageUrl).toContain("token=");
+    expect(imageUrl).toContain(`/uploads/${path}?`);
+    expect(imageUrl).toContain("X-Amz-Signature=");
     expect((await fetch(imageUrl)).status).toBe(200);
   });
 
@@ -180,9 +181,7 @@ describe("file upload through signed URLs", () => {
   it("keeps the bucket private", async () => {
     const { path } = await share("secret.jpg", "image/jpeg", JPEG);
 
-    const { data: bucket } = await supabaseAdmin.storage.getBucket("uploads");
-    expect(bucket?.public).toBe(false);
-    const res = await fetch(`${process.env.SUPABASE_URL}/storage/v1/object/public/uploads/${path}`);
-    expect(res.status).not.toBe(200);
+    const res = await fetch(`${process.env.S3_ENDPOINT}/${process.env.S3_BUCKET}/${path}`);
+    expect(res.status).toBe(403);
   });
 });

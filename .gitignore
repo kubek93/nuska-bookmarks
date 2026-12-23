@@ -8,8 +8,6 @@ node_modules/
 *.tsbuildinfo
 next-env.d.ts
 .vercel
-supabase/.temp/
-supabase/.branches/
 !.env.test
 # Signed Shortcuts embed INGEST_TOKEN; build them with shortcuts/build.py
 shortcuts/*.shortcut

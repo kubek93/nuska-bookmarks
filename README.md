@@ -4,15 +4,15 @@ Things saved from X, Instagram, the web and the camera roll become Items, get an
 
 ## Running locally
 
-Requirements: Node 24, pnpm, Docker, the Supabase CLI.
+Requirements: Node 24, pnpm, Docker.
 
 ```
 pnpm install
-supabase start          # local Postgres, Auth and REST on ports 553xx (see supabase/config.toml)
+pnpm services           # local Postgres and S3 server (compose.yaml), migrated and with the bucket
 cp .env.example .env.local
 ```
 
-Fill `.env.local` with `SUPABASE_SERVICE_ROLE_KEY` from `supabase status -o env`, pick any value for `INGEST_TOKEN`, and set `OPENROUTER_API_KEY` (the model id in `OPENROUTER_MODEL` can stay as in the example), `FIRECRAWL_API_KEY` (free tier at firecrawl.dev) and `APIFY_TOKEN` (the actor in `APIFY_ACTOR` can stay as in the example). Then:
+In `.env.local` pick any values for `INGEST_TOKEN`, `CRON_SECRET`, `SESSION_SECRET`, `OWNER_EMAIL` and `OWNER_PASSWORD`, and set `OPENROUTER_API_KEY` (the model id in `OPENROUTER_MODEL` can stay as in the example), `FIRECRAWL_API_KEY` (free tier at firecrawl.dev) and `APIFY_TOKEN` (the actor in `APIFY_ACTOR` can stay as in the example). Then:
 
 ```
 pnpm dev
@@ -29,7 +29,7 @@ curl -X POST http://localhost:3000/api/ingest/link \
 
 The response is `{"status":"created","id":"..."}` the first time and `{"status":"duplicate","id":"..."}` afterwards. `url` may also be a list of links or a text containing one (that is what the Shortcut's "Get URLs from Input" produces); the first link wins.
 
-Save a photo or video (what the Shortcut does in three calls; the file never passes through Vercel, ADR 0004):
+Save a photo or video (what the Shortcut does in three calls; the file never passes through the app, ADR 0004):
 
 ```
 # 1. ask for a signed upload URL
@@ -64,25 +64,40 @@ The signed files land in `shortcuts/` (ignored by git, because they embed the to
 
 ## Panel
 
-Server-rendered pages at `/panel`, behind Supabase Auth. Sign-in is email and password (`POST /auth/login`); only the account in `OWNER_EMAIL` gets in, any other account is signed out again with a message. `src/proxy.ts` refreshes the session cookies on every request and sends anonymous visitors to `/login`; each page then checks the allowlist with `requireOwner()`. Data is read with the service role after that check, so no RLS policies are needed for the Panel.
-
-The Owner's account is created once through the Auth admin API (no public sign-up; turn "Allow new users to sign up" off in the Supabase dashboard). Locally:
-
-```
-node -e '
-const { createClient } = require("@supabase/supabase-js");
-const s = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
-s.auth.admin.createUser({ email: process.env.OWNER_EMAIL, password: process.argv[1], email_confirm: true }).then(console.log);
-' 'a-strong-password'
-```
-
-Google sign-in is prepared (`POST /auth/google` and `/auth/callback`) but not linked from the page until the provider is enabled: in the Supabase dashboard, Authentication → Providers → Google, with a Google Cloud OAuth client whose authorised redirect URI is `https://<project-ref>.supabase.co/auth/v1/callback`, and `PANEL_URL/auth/callback` in the allowed redirect URLs. `SUPABASE_ANON_KEY` comes from `supabase status -o env` locally.
+Server-rendered pages at `/panel`. Sign-in is email and password (`POST /auth/login`) for the one account there is, `OWNER_EMAIL` with `OWNER_PASSWORD`; ten failures from one address lock that address out for a quarter of an hour. A session is a signed cookie (`src/panel/session.ts`) that ends after 30 days without a visit, or as soon as the password changes. `src/proxy.ts` sends anyone without one to `/login`; each page and each route that changes data then checks for itself.
 
 The Item list is filtered by Category and by Digest Day range (the day an Item belongs to in the Digest, 03:00 to 03:00) through the query string (`/?category=Kuchnia&from=2026-09-01&to=2026-09-30`).
 
+Above the list, "Odczytaj wszystkie ponownie" reads every Failed Item again (`POST /panel/retry-failed`), three at a time in the background, also those that have used up their three attempts; the count starts anew. An Item keeps its saved date and Digest Day, so it appears on the public page under the day it was saved, and a Digest already sent is not sent again.
+
+## Deployment (Railway)
+
+Project `newsletter-saved-items`: `web`, `cron`, `Postgres` and the bucket `uploads` (ADR 0006). The settings live in Railway:
+
+| Setting | `web` | `cron` |
+|---|---|---|
+| Source | this repo, Railpack builder | image `curlimages/curl` |
+| Start command | `node_modules/.bin/next start` (not through pnpm, so SIGTERM reaches Next) | see below |
+| Before each deploy | `node scripts/migrate.mjs` | none |
+| Schedule | none | `0 4,5,6 * * *` (UTC) |
+| Region | Amsterdam (`europe-west4-drams3a`), one replica | the same |
+| Healthcheck | `/login` | none |
+| Draining | 120 s, so Summaries being written can finish | none |
+| Restart policy | on failure | never |
+
+```
+sh -c 'r=0; for job in retry digest; do curl -fsS --max-time 900 -H "Authorization: Bearer $CRON_SECRET" "$WEB_URL/api/cron/$job" || r=1; done; exit $r'
+```
+
+Variables of `web`: everything in `.env.example` plus `PORT=3000`; the build needs them too. `DATABASE_URL` and the `S3_*` ones are references (`${{Postgres.DATABASE_URL}}`, `${{uploads.ENDPOINT}}`, `REGION`, `BUCKET`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`), without `S3_PATH_STYLE`; `scripts/railway-variables.sh` fills the secrets from `.env`. `PANEL_URL` must be the address in the browser: redirects, the form origin check and the Digest's links are built from it. `cron` has `CRON_SECRET=${{web.CRON_SECRET}}` and `WEB_URL=http://${{web.RAILWAY_PRIVATE_DOMAIN}}:${{web.PORT}}`.
+
+The database has no public address. To look inside: `railway connect Postgres`.
+
+`scripts/copy-from-supabase.sh` moved the data from the old Supabase project; delete it once that project is gone.
+
 ## Cron jobs
 
-Declared in `vercel.json`, invoked by Vercel Cron with `CRON_SECRET` as a bearer token. Vercel schedules run in UTC, so each job is scheduled at the two UTC hours that can be its Warsaw hour and the route only acts when the Europe/Warsaw clock matches:
+Called by the `cron` service on Railway with `CRON_SECRET` as a bearer token. Railway schedules run in UTC, so the service calls both routes at 04:00, 05:00 and 06:00 UTC and each route only acts when the Europe/Warsaw clock matches:
 
 - `/api/cron/retry`, 06:00 Europe/Warsaw: re-runs the Summary for every Failed Item with fewer than three attempts and every Item stuck Pending for over an hour.
 - `/api/cron/digest`, 07:00 Europe/Warsaw: sends the Digest for the Digest Day that ended at 03:00 to every Recipient through Resend (`RESEND_API_KEY`, sender in `DIGEST_FROM`, links to Uploads built from `PANEL_URL`). Every email is recorded in `digest_sends` before it is handed to Resend and the day is marked sent in `digests` once all Recipients have theirs, so neither a doubled invocation nor a retry after a partial failure sends anyone a Digest Day twice. Recipients are managed on the Panel's `/recipients` page (add, remove); the Digest goes to whoever is on the list at send time.
@@ -93,16 +108,15 @@ Run one locally: `curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:
 
 | Service | Used for | Plan | What one Item costs |
 |---|---|---|---|
-| [Vercel](https://vercel.com) | hosting, the two cron jobs | Pro team, $20 a month per seat (shared with other projects) | nothing extra |
-| [Supabase](https://supabase.com) | Postgres, Auth, Storage for Uploads | Pro, $25 a month (shared) | nothing extra below the included storage |
-| [OpenRouter](https://openrouter.ai) → Gemini 2.5 Flash | the Summary (text, images, video, YouTube by URL, pinned to Google AI Studio) | pay per token: $0.30 per million input, $2.50 per million output | see below |
+| [Railway](https://railway.com) | the app, Postgres, the files, the two cron jobs | pay for the CPU, memory and disk used; files $0.015 per GB a month | next to nothing |
+| [OpenRouter](https://openrouter.ai) → Gemini 3.5 Flash Lite | the Summary (text, images, video, YouTube by URL, pinned to Google AI Studio) | pay per token: $0.30 per million input, $2.50 per million output | see below |
 | [FxTwitter](https://github.com/FxEmbed/FxEmbed) | X posts: text, photos, video variants | free public API | nothing |
 | [Apify](https://apify.com) `apify/instagram-scraper` | Instagram posts and Reels | pay per result: $2.30 per 1 000 ($2.70 on the Free plan) | about $0.0025 |
 | [Firecrawl](https://firecrawl.dev) | web pages as Markdown (also Facebook, Allegro, Amazon) | Free: 1 000 credits a month; Hobby $19 for 5 000 | 1 credit a page: nothing on Free, about $0.004 on Hobby |
 | [Resend](https://resend.com) | the Digest email | Free: 3 000 emails a month | nothing |
 | Apple Shortcuts | sharing from the phone | free | nothing |
 
-Prices as listed by the providers on 2026-09-27; check them before relying on the numbers.
+Prices as listed by the providers on 2026-09-27 (the model: 2026-12-22); check them before relying on the numbers.
 
 **The cost of one Item** is almost entirely the model: the instructions are about 400 tokens, the answer about 400 tokens ($0.001), and the content adds what the table says. Gemini counts about 258 tokens per image, about 263 tokens per second of video and 32 per second of audio.
 
@@ -121,7 +135,7 @@ So a typical Item costs a fraction of a cent to about two cents, and a ten-minut
 
 ## Tests
 
-Tests need the local Supabase running (`supabase start`, with Storage; the `uploads` bucket comes from a migration). They read `.env.test`, which points at the local instance with its demo keys.
+Tests need the local services running (`pnpm services`); each run applies new migrations first. They read `.env.test`, which points there, and they empty the tables, the ones `pnpm dev` uses too.
 
 ```
 pnpm test               # everything
@@ -132,4 +146,4 @@ pnpm lint
 
 HTTP tests call the route handlers directly with a `Request` and assert on the response and on rows in the local database. Every outbound call (FxTwitter, Apify, Firecrawl, video CDNs, OpenRouter) is intercepted by `msw` with recorded fixtures under `tests/fixtures`; an unexpected external request is rejected instead of reaching the network. Pure functions (URL normalisation, Source detection, Digest Day, Category) have table-driven unit tests next to their source.
 
-After changing a migration: `supabase db reset`.
+A new migration is a new file in `db/migrations`, applied by `pnpm migrate` (with `DATABASE_URL` set), by the tests and by each deploy. Never edit one that has been deployed.

@@ -1,15 +1,10 @@
 import { newLinkItem } from "@/domain/link-item";
 import { firstUrl } from "@/domain/url";
 import { afterResponse } from "@/lib/after-response";
+import { sql } from "@/lib/db";
 import { isAuthorized } from "@/lib/ingest-auth";
 import { readJson } from "@/lib/read-json";
-import { supabaseAdmin } from "@/lib/supabase";
 import { summarizeItem } from "@/summarize";
-
-const UNIQUE_VIOLATION = "23505";
-
-/** The Summary is written after the response, in the same invocation; an Apify run alone can take a minute. */
-export const maxDuration = 300;
 
 export async function POST(request: Request) {
   if (!isAuthorized(request)) {
@@ -30,24 +25,15 @@ export async function POST(request: Request) {
     return Response.json({ error: "invalid url" }, { status: 400 });
   }
 
-  const inserted = await supabaseAdmin.from("items").insert(row).select("id").single();
-
-  if (!inserted.error) {
-    const id: string = inserted.data.id;
-    afterResponse(() => summarizeItem(id));
-    return Response.json({ status: "created", id }, { status: 201 });
-  }
-  if (inserted.error.code !== UNIQUE_VIOLATION) {
-    throw inserted.error;
+  const [created] = await sql<{ id: string }[]>`
+    insert into items ${sql(row)} on conflict (normalized_url) do nothing returning id`;
+  if (created) {
+    afterResponse(() => summarizeItem(created.id));
+    return Response.json({ status: "created", id: created.id }, { status: 201 });
   }
 
-  const existing = await supabaseAdmin
-    .from("items")
-    .select("id")
-    .eq("normalized_url", row.normalized_url)
-    .single();
-  if (existing.error) throw existing.error;
-  return Response.json({ status: "duplicate", id: existing.data.id }, { status: 200 });
+  const [existing] = await sql<{ id: string }[]>`select id from items where normalized_url = ${row.normalized_url}`;
+  return Response.json({ status: "duplicate", id: existing.id }, { status: 200 });
 }
 
 /** What a refused request carried, for the runtime log: the Shortcut shows "Zapisano" whatever the answer. */

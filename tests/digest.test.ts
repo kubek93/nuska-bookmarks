@@ -2,8 +2,8 @@ import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as digestCron } from "@/app/api/cron/digest/route";
 import { sendDigest } from "@/digest/send";
-import { supabaseAdmin } from "@/lib/supabase";
-import { clearItems, insertLinkItem } from "./items";
+import { sql } from "@/lib/db";
+import { clearItems, insertItem, insertLinkItem } from "./items";
 import { network } from "./network";
 
 type ResendCall = { to: string[]; from: string; subject: string; html: string };
@@ -29,22 +29,17 @@ function resendFails(calls: ResendCall[] = [], onlyTo?: string) {
 }
 
 async function setRecipients(...emails: string[]) {
-  await supabaseAdmin.from("recipients").delete().not("id", "is", null);
-  if (emails.length) {
-    const { error } = await supabaseAdmin.from("recipients").insert(emails.map((email) => ({ email })));
-    if (error) throw error;
-  }
+  await sql`delete from recipients`;
+  if (emails.length) await sql`insert into recipients ${sql(emails.map((email) => ({ email })))}`;
 }
 
 async function clearDigests() {
-  const { error } = await supabaseAdmin.from("digests").delete().not("digest_day", "is", null);
-  if (error) throw error;
+  await sql`delete from digests`;
 }
 
 async function sentTo(digestDay: string): Promise<string[]> {
-  const { data, error } = await supabaseAdmin.from("digest_sends").select("email").eq("digest_day", digestDay).order("email");
-  if (error) throw error;
-  return data.map((row) => row.email);
+  const rows = await sql<{ email: string }[]>`select email from digest_sends where digest_day = ${digestDay} order by email`;
+  return rows.map((row) => row.email);
 }
 
 // 07:00 Europe/Warsaw on 26 September 2026 (CEST): the Digest Day that ended at 03:00 is 25 September.
@@ -89,7 +84,7 @@ describe("sendDigest", () => {
 
     expect(again).toEqual({ status: "already-sent", digestDay: "2026-09-25" });
     expect(calls).toHaveLength(2);
-    const { data } = await supabaseAdmin.from("digests").select("*").eq("digest_day", "2026-09-25").single();
+    const [data] = await sql`select * from digests where digest_day = '2026-09-25'`;
     expect(data).toMatchObject({ item_count: 1, recipient_count: 2 });
     expect(data.sent_at).not.toBeNull();
   });
@@ -109,16 +104,12 @@ describe("sendDigest", () => {
     const calls: ResendCall[] = [];
     network.use(resendRecords(calls));
     await insertLinkItem("https://example.com/paywall", { status: "failed", attempts: 3, error: "Page returned 403", digest_day: "2026-09-25" });
-    const { data } = await supabaseAdmin
-      .from("items")
-      .insert({ source: "upload", storage_path: "2026/09/x.jpg", mime_type: "image/jpeg", digest_day: "2026-09-25" })
-      .select("id")
-      .single();
+    const uploadId = await insertItem({ source: "upload", storage_path: "2026/09/x.jpg", mime_type: "image/jpeg", digest_day: "2026-09-25" });
 
     await sendDigest(MORNING);
 
     expect(calls[0].html).toContain("https://example.com/paywall</a> (nie udało się odczytać)");
-    expect(calls[0].html).toContain(`${process.env.PANEL_URL}/p/${data!.id}`);
+    expect(calls[0].html).toContain(`${process.env.PANEL_URL}/p/${uploadId}`);
   });
 
   it("after a partial failure, a second run sends only to the Recipients who did not get it", async () => {
@@ -127,8 +118,8 @@ describe("sendDigest", () => {
     await expect(sendDigest(MORNING)).rejects.toThrow("Resend 422");
     expect(first.map((call) => call.to[0])).toEqual(["a@example.com"]);
     expect(await sentTo("2026-09-25")).toEqual(["a@example.com"]);
-    const { data: unsent } = await supabaseAdmin.from("digests").select("sent_at").eq("digest_day", "2026-09-25").single();
-    expect(unsent!.sent_at).toBeNull();
+    const [unsent] = await sql`select sent_at from digests where digest_day = '2026-09-25'`;
+    expect(unsent.sent_at).toBeNull();
 
     const second: ResendCall[] = [];
     network.use(resendRecords(second));

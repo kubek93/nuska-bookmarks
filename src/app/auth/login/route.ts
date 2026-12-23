@@ -1,21 +1,27 @@
 import type { NextRequest } from "next/server";
-import { accessOf, supabaseForRoute } from "@/panel/auth";
-import { loginPath } from "@/panel/owner";
+import { secretsEqual } from "@/lib/bearer";
+import { env } from "@/lib/env";
+import { redirectTo } from "@/panel/auth";
+import { forgetFailures, isBlocked, recordFailure } from "@/panel/login-limit";
+import { isOwnerEmail, loginPath } from "@/panel/owner";
+import { createSession, SESSION_COOKIE, sessionCookieOptions } from "@/panel/session";
 
-/** Email and password sign-in. The account must exist in Supabase Auth and be the Owner. */
+/** Email and password sign-in for the one account there is: OWNER_EMAIL with OWNER_PASSWORD. */
 export async function POST(request: NextRequest) {
-  const { supabase, redirectTo } = supabaseForRoute(request);
+  // Railway's edge puts the visitor's address here.
+  const address = request.headers.get("x-real-ip") ?? "unknown";
+  if (isBlocked(address)) return redirectTo(loginPath("wait"));
+
   const form = await request.formData();
-  const email = String(form.get("email") ?? "").trim();
-  const password = String(form.get("password") ?? "");
-  if (!email || !password) return redirectTo(loginPath("error"));
-
-  const { error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error) return redirectTo(loginPath("error"));
-
-  if ((await accessOf(supabase)).access !== "owner") {
-    await supabase.auth.signOut();
-    return redirectTo(loginPath("refused"));
+  const emailMatches = isOwnerEmail(String(form.get("email") ?? ""), env.ownerEmail);
+  const passwordMatches = secretsEqual(String(form.get("password") ?? ""), env.ownerPassword);
+  if (!emailMatches || !passwordMatches) {
+    recordFailure(address);
+    return redirectTo(loginPath("error"));
   }
-  return redirectTo("/panel");
+
+  forgetFailures(address);
+  const response = redirectTo("/panel");
+  response.cookies.set(SESSION_COOKIE, createSession(env.ownerEmail), sessionCookieOptions);
+  return response;
 }

@@ -2,9 +2,9 @@ import { isCategory, type Category } from "@/domain/category";
 import { isDigestDay } from "@/domain/digest-day";
 import { isSource, type Item, type Source } from "@/domain/item";
 import { isVideoMimeType } from "@/domain/upload-item";
+import { sql } from "@/lib/db";
 import { listItemFiles } from "@/lib/item-files";
-import { supabaseAdmin } from "@/lib/supabase";
-import { signedUploadUrl, uploadsBucket } from "@/lib/uploads";
+import { deleteFiles, signedUploadUrl } from "@/lib/uploads";
 
 /** What the Item list can be narrowed to. Dates are Digest Days (YYYY-MM-DD), inclusive. */
 export type ItemFilters = { category?: Category; source?: Source; from?: string; to?: string };
@@ -25,21 +25,26 @@ export function parseFilters(params: Record<string, string | string[] | undefine
 }
 
 /** Every Item matching the filters, newest first. */
-export async function listItems(filters: ItemFilters): Promise<Item[]> {
-  let query = supabaseAdmin.from("items").select("*").order("saved_at", { ascending: false });
-  if (filters.category) query = query.eq("category", filters.category);
-  if (filters.source) query = query.eq("source", filters.source);
-  if (filters.from) query = query.gte("digest_day", filters.from);
-  if (filters.to) query = query.lte("digest_day", filters.to);
-  const { data, error } = await query;
-  if (error) throw error;
-  return data as Item[];
+export async function listItems({ category, source, from, to }: ItemFilters): Promise<Item[]> {
+  return sql<Item[]>`
+    select * from items
+    where true
+      ${category ? sql`and category = ${category}` : sql``}
+      ${source ? sql`and source = ${source}` : sql``}
+      ${from ? sql`and digest_day >= ${from}` : sql``}
+      ${to ? sql`and digest_day <= ${to}` : sql``}
+    order by saved_at desc`;
+}
+
+/** How many Items are Failed, whatever the list is narrowed to. */
+export async function countFailedItems(): Promise<number> {
+  const [{ count }] = await sql<{ count: number }[]>`select count(*)::int as count from items where status = 'failed'`;
+  return count;
 }
 
 export async function loadItem(id: string): Promise<Item | null> {
-  const { data, error } = await supabaseAdmin.from("items").select("*").eq("id", id).maybeSingle();
-  if (error) throw error;
-  return data as Item | null;
+  const [item] = await sql<Item[]>`select * from items where id = ${id}`;
+  return item ?? null;
 }
 
 export type Media = { kind: "image" | "video"; url: string };
@@ -55,9 +60,7 @@ export async function mediaFor(item: Item): Promise<Media[]> {
 
 /** The Owner overrides the model's pick. False when there is no such Item. */
 export async function changeCategory(id: string, category: Category): Promise<boolean> {
-  const { data, error } = await supabaseAdmin.from("items").update({ category }).eq("id", id).select("id");
-  if (error) throw error;
-  return data.length === 1;
+  return (await sql`update items set category = ${category} where id = ${id}`).count === 1;
 }
 
 /**
@@ -65,16 +68,11 @@ export async function changeCategory(id: string, category: Category): Promise<bo
  * A done Item is otherwise never re-summarised, and the daily retry stops after three attempts.
  */
 export async function reopenItem(id: string): Promise<void> {
-  const { error } = await supabaseAdmin.from("items").update({ status: "pending", error: null }).eq("id", id);
-  if (error) throw error;
+  await sql`update items set status = 'pending', error = null where id = ${id}`;
 }
 
-/** Removes the Item for good, together with its file when it is an Upload. */
+/** Removes the Item for good, together with its files when it is an Upload. */
 export async function deleteItem(item: Item): Promise<void> {
-  if (item.source === "upload" && item.storage_path) {
-    const { error } = await uploadsBucket().remove([item.storage_path]);
-    if (error) throw new Error(`Storage delete failed: ${error.message}`);
-  }
-  const { error } = await supabaseAdmin.from("items").delete().eq("id", item.id);
-  if (error) throw error;
+  if (item.source === "upload") await deleteFiles((await listItemFiles(item)).map((file) => file.path));
+  await sql`delete from items where id = ${item.id}`;
 }

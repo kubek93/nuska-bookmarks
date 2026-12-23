@@ -2,18 +2,23 @@
   "name": "newsletter-saved-items",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "migrate": "node scripts/migrate.mjs",
+    "services": "docker compose up -d --wait && node --env-file=.env.test scripts/local-setup.mjs"
   },
   "dependencies": {
-    "@supabase/ssr": "^0.12.7",
-    "@supabase/supabase-js": "^2.117.2",
+    "aws4fetch": "^1.0.20",
     "next": "16.3.6",
+    "postgres": "^4.3.0",
     "react": "19.2.8",
     "react-dom": "19.2.8"
   },

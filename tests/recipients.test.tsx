@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { POST as postAdd } from "@/app/recipients/add/route";
 import { POST as postDelete } from "@/app/recipients/[id]/delete/route";
 import { sendDigest } from "@/digest/send";
-import { supabaseAdmin } from "@/lib/supabase";
+import { sql } from "@/lib/db";
 import { RecipientList } from "@/panel/RecipientList";
 import { addRecipient, listRecipients, removeRecipient } from "@/panel/recipients";
 import { clearItems } from "./items";
@@ -14,9 +14,8 @@ import { formRequest, sessionCookiesFor } from "./session";
 const OWNER = process.env.OWNER_EMAIL!;
 
 async function clearRecipients() {
-  const { error } = await supabaseAdmin.from("recipients").delete().not("id", "is", null);
-  if (error) throw error;
-  await supabaseAdmin.from("digests").delete().not("digest_day", "is", null);
+  await sql`delete from recipients`;
+  await sql`delete from digests`;
 }
 
 async function add(email: string, cookies = sessionCookiesFor(OWNER)) {
@@ -27,10 +26,10 @@ describe("Recipients page", () => {
   beforeEach(clearRecipients);
 
   it("lists every address with the date it was added, oldest first", async () => {
-    await supabaseAdmin.from("recipients").insert([
+    await sql`insert into recipients ${sql([
       { email: "ania@example.com", created_at: "2026-09-01T10:00:00Z" },
       { email: "bartek@example.com", created_at: "2026-09-20T10:00:00Z" },
-    ]);
+    ])}`;
 
     const html = renderToStaticMarkup(<RecipientList recipients={await listRecipients()} outcome={null} />);
 
@@ -89,7 +88,7 @@ describe("POST /recipients/add", () => {
   });
 
   it("rejects a duplicate of an address that was added by SQL in another spelling", async () => {
-    await supabaseAdmin.from("recipients").insert({ email: "Ania@Example.com" });
+    await sql`insert into recipients (email) values ('Ania@Example.com')`;
 
     const res = await add("ania@example.com");
 

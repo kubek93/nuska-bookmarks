@@ -72,6 +72,14 @@ h1 {
   margin-bottom: 16px;
 }
 
+.retry-failed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
 .filters label {
   display: flex;
   flex-direction: column;

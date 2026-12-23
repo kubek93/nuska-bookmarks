@@ -5,8 +5,14 @@ function required(name: string): string {
 }
 
 export const env = {
-  supabaseUrl: required("SUPABASE_URL"),
-  supabaseServiceRoleKey: required("SUPABASE_SERVICE_ROLE_KEY"),
+  databaseUrl: required("DATABASE_URL"),
+  s3Endpoint: required("S3_ENDPOINT"),
+  s3Region: required("S3_REGION"),
+  s3Bucket: required("S3_BUCKET"),
+  s3AccessKeyId: required("S3_ACCESS_KEY_ID"),
+  s3SecretAccessKey: required("S3_SECRET_ACCESS_KEY"),
+  /** Only the local S3 server needs it; Railway's buckets are subdomains. */
+  s3PathStyle: process.env.S3_PATH_STYLE === "true",
   ingestToken: required("INGEST_TOKEN"),
   openrouterApiKey: required("OPENROUTER_API_KEY"),
   openrouterModel: required("OPENROUTER_MODEL"),
@@ -17,6 +23,7 @@ export const env = {
   resendApiKey: required("RESEND_API_KEY"),
   digestFrom: required("DIGEST_FROM"),
   panelUrl: required("PANEL_URL"),
-  supabaseAnonKey: required("SUPABASE_ANON_KEY"),
   ownerEmail: required("OWNER_EMAIL"),
+  ownerPassword: required("OWNER_PASSWORD"),
+  sessionSecret: required("SESSION_SECRET"),
 };
