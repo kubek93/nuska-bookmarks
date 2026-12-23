@@ -3,7 +3,7 @@ import path from "node:path";
 import { http, HttpResponse, delay } from "msw";
 import { setupServer } from "msw/node";
 
-/** Every outbound call leaves through here. Local Supabase is let through; anything else must have a handler. */
+/** Every outbound call leaves through here. The local database and bucket are let through; anything else must have a handler. */
 export const network = setupServer();
 
 export function startNetwork() {

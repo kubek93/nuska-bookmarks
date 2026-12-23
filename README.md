@@ -93,8 +93,6 @@ Variables of `web`: everything in `.env.example` plus `PORT=3000`; the build nee
 
 The database has no public address. To look inside: `railway connect Postgres`.
 
-`scripts/copy-from-supabase.sh` moved the data from the old Supabase project; delete it once that project is gone.
-
 ## Cron jobs
 
 Called by the `cron` service on Railway with `CRON_SECRET` as a bearer token. Railway schedules run in UTC, so the service calls both routes at 04:00, 05:00 and 06:00 UTC and each route only acts when the Europe/Warsaw clock matches:
