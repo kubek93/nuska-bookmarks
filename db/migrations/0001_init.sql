@@ -1,4 +1,4 @@
--- The schema as it stood when the database moved from Supabase to Railway (ADR 0006).
+-- The first schema on Railway (ADR 0006).
 create type item_source as enum ('x', 'instagram', 'youtube', 'facebook', 'allegro', 'amazon', 'web', 'upload');
 create type item_status as enum ('pending', 'done', 'failed');
 
