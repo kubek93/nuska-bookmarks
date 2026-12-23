@@ -93,6 +93,18 @@ Variables of `web`: everything in `.env.example` plus `PORT=3000`; the build nee
 
 The database has no public address. To look inside: `railway connect Postgres`.
 
+### Backups
+
+Railway backs nothing up on this plan, so the service `backup` (image `postgres:18-alpine`, schedule `0 2 * * 0`, restart policy never) copies everything to the private bucket `nuska-backups` on Cloudflare R2, outside Railway. It keeps the last eight weekly database dumps (`db-0.dump` to `db-7.dump`, overwritten in turn) and a copy of every uploaded file under `uploads/`; a file deleted in the Panel stays there. Start command:
+
+```
+sh -c 'set -e; apk add -q --no-cache rclone; pg_dump -Fc -f /tmp/db.dump "$DATABASE_URL"; pg_restore -l /tmp/db.dump >/dev/null; key=db-$(( $(date +%s) / 604800 % 8 )).dump; rclone copyto /tmp/db.dump "r2:$R2_BUCKET/$key"; rclone copy "railway:$S3_BUCKET" "r2:$R2_BUCKET/uploads" --exclude "backups/**"; echo "saved $key, $(wc -c </tmp/db.dump) bytes; files kept: $(rclone lsf -R --files-only "r2:$R2_BUCKET/uploads" | wc -l)"'
+```
+
+Its variables are references to `Postgres` and `web`, the `RCLONE_CONFIG_*` settings of both buckets, and an R2 key that reaches only `nuska-backups`.
+
+`scripts/backup.sh <railway-project-id>` makes the same copy on this computer, in `~/Backups/nuska-bookmarks`. To restore a dump into an empty database: `pg_restore --no-owner --exit-on-error -d "$DATABASE_URL" db.dump`.
+
 ## Cron jobs
 
 Called by the `cron` service on Railway with `CRON_SECRET` as a bearer token. Railway schedules run in UTC, so the service calls both routes at 04:00, 05:00 and 06:00 UTC and each route only acts when the Europe/Warsaw clock matches:
